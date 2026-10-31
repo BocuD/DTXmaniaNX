@@ -138,6 +138,12 @@ internal static class PerformanceResults
 
             if (!CDTXMania.bCompactMode)
             {
+                cChartData.UpdateScoreIniInformation();
+                if (CDTXMania.chosenSong != null && CDTXMania.confirmedSongDifficulty >= 0 && CDTXMania.confirmedSongDifficulty < CDTXMania.chosenSong.charts.Length)
+                {
+                    CDTXMania.chosenSong.charts[CDTXMania.confirmedSongDifficulty]?.UpdateScoreIniInformation();
+                }
+
                 for (int part = 0; part < entries.Length; part++)
                 {
                     if (isRecord[part])
