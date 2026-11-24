@@ -61,6 +61,9 @@ public class QuickMenu : UIGroup
         list.OpenRoot(pages[(int)MenuPlayer]);
     }
 
+    //the first player, whichever chart part it is on, eg: Guitar1 after guitar and bass are swapped
+    private static EPlayer MenuPlayer => CDTXMania.ConfigIni.bDrumsEnabled ? EPlayer.Drums : EPlayer.Guitar1;
+
     /// <summary>The gesture that opens and closes the menu. Polled by the stage whatever holds focus,
     /// because it is a pad command rather than navigation — the list itself takes focus once open.</summary>
     public void PollToggleGesture()

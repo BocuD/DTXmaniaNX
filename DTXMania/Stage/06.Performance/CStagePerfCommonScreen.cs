@@ -964,9 +964,10 @@ internal abstract class CStagePerfCommonScreen : CStage
             int instIndex = (int) pChip.eInstrumentPart;
 
             // #35411 chnmr0 add (ターゲットゴースト)
-            if ( CDTXMania.ConfigIni.eTargetGhost[instIndex] != ETargetGhostData.NONE &&
+            //the ghost list is the chart part's, the setting is its player's
+            if ( pChip.eInstrumentPart != EInstrumentPart.UNKNOWN &&
+                 CDTXMania.ConfigIni.eTargetGhost[(int)PlayerOn(pChip.eInstrumentPart)] != ETargetGhostData.NONE &&
                  CDTXMania.listTargetGhsotLag[instIndex] != null &&
-                 pChip.eInstrumentPart != EInstrumentPart.UNKNOWN &&
                  pChip.nDistanceFromBar[(int)PlayerOn(pChip.eInstrumentPart)] < 0 )
             {
                 if ( !pChip.bTargetGhost判定済み )
@@ -984,7 +985,7 @@ internal abstract class CStagePerfCommonScreen : CStage
                         }
                         ghostLag = (ghostLag & 255) - 128;
                     }
-                    else if ( CDTXMania.ConfigIni.eTargetGhost[instIndex] == ETargetGhostData.PERFECT )
+                    else if ( CDTXMania.ConfigIni.eTargetGhost[(int)PlayerOn(pChip.eInstrumentPart)] == ETargetGhostData.PERFECT )
                     {
                         ghostLag = 0;
                     }
