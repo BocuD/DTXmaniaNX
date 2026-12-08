@@ -29,9 +29,8 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
     private Playfield? playfield;
     private DrumsPlayfield? drums;
     private GuitarPlayfield? guitar;
-    private CActPerfGuitarLaneFlushGB? guitarFlush;
+    private GuitarPerformance? guitarPerformance;
     private CActPerfScrollSpeed scrollSpeed = null!;
-    private int firstFlushLane;
 
     private long firstNoteMs;
     private long startMs;
@@ -106,6 +105,13 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         STDGBVALUE<double> scroll = scrollSpeed.db現在の譜面スクロール速度;
 
         int slot = (int)player;
+
+        if (guitar != null && guitarPerformance != null)
+        {
+            guitarPerformance.UpdateLanes(timeMs, 0);
+            guitar.LightLanes(guitarPerformance.LitLanes);
+        }
+
         for (int i = timeline.TopChip; i >= 0 && i < timeline.Chips.Count; i++)
         {
             CChip chip = timeline.Chips[i];
@@ -120,6 +126,12 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
                 continue;
             }
 
+            if (guitarPerformance != null)
+            {
+                UpdateGuitarChip(guitarPerformance, chip, slot);
+                continue;
+            }
+
             if (chip.bHit || chip.nDistanceFromBar[slot] > 0)
             {
                 continue;
@@ -127,13 +139,72 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
 
             if (IsNote(chip))
             {
-                Hit(chip);
+                HitDrum(chip);
             }
             else
             {
                 chip.bHit = true;
             }
         }
+
+        if (guitar != null && guitarPerformance != null)
+        {
+            ShowEvents(guitar, guitarPerformance);
+        }
+    }
+
+    //sends a chip where the stage would for a guitar player
+    private void UpdateGuitarChip(GuitarPerformance performance, CChip chip, int slot)
+    {
+        if (IsNote(chip))
+        {
+            performance.UpdateNote(chip, timeMs);
+            return;
+        }
+
+        EChannel wailing = part == EInstrumentPart.GUITAR ? EChannel.Guitar_Wailing : EChannel.Bass_Wailing;
+        if (chip.nChannelNumber == wailing)
+        {
+            performance.UpdateWailingMarker(chip);
+            return;
+        }
+
+        if (chip.bHit || chip.nDistanceFromBar[slot] > 0)
+        {
+            return;
+        }
+
+        chip.bHit = true;
+        if (performance.HeldNote != null && performance.HeldNote.chipLongNoteEndPosition == chip)
+        {
+            performance.EndHold();
+        }
+    }
+
+    private static void ShowEvents(GuitarPlayfield playfield, GuitarPerformance performance)
+    {
+        GuitarAuto playerAuto = GuitarAuto.For(performance.Player, CDTXMania.ConfigIni.bAutoPlay);
+        foreach (GuitarEvent e in performance.Events)
+        {
+            //everything plays by itself here, so the player's own settings pick the judgement shown
+            GuitarEvent shownEvent = e;
+            if (e.Kind == EGuitarEvent.Judged && e.Chip != null)
+            {
+                shownEvent.Auto = playerAuto.Plays(e.Chip);
+            }
+
+            playfield.Show(shownEvent);
+        }
+
+        performance.Events.Clear();
+    }
+
+    //the game's own auto play, with every lane on auto
+    private GuitarPerformance PlayEverything(EPlayer player)
+    {
+        PerformanceData data = new(player);
+        data.Reset(part, default, 0);
+        return new GuitarPerformance(player, (EChartPart)part, data, timeline, GuitarAuto.Everything);
     }
 
     private bool IsNote(CChip chip) => part switch
@@ -143,34 +214,22 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         _ => chip.bBass可視チップ
     };
 
-    private void Hit(CChip chip)
+    private void HitDrum(CChip chip)
     {
         chip.bHit = true;
 
-        if (drums != null)
-        {
-            ELane lane = (ELane)DrumsPerformance.LaneOf(chip);
-            drums.Hit(lane, DrumsPerformance.PadOf(chip), CInputManager.nDefaultVelocity / 127f);
-            drums.Judged((int)lane, EJudgement.Perfect, 0);
-            drums.StartFire(lane, false, false);
-            return;
-        }
-
-        if (guitar == null)
+        if (drums == null)
         {
             return;
         }
 
-        for (int lane = 0; lane < 5; lane++)
-        {
-            if ((chip.frets & (1 << lane)) != 0)
-            {
-                guitar.StartFire(lane, chip);
-                guitarFlush?.Start(firstFlushLane + lane);
-            }
-        }
+        ELane lane = (ELane)DrumsPerformance.LaneOf(chip);
+        drums.Hit(lane, DrumsPerformance.PadOf(chip), CInputManager.nDefaultVelocity / 127f);
 
-        guitar.Judged(EJudgement.Perfect, 0);
+        //the judgement says whether the game would play this hit by itself
+        bool auto = DrumsPerformance.Plays(CDTXMania.ConfigIni.bAutoPlay, chip);
+        drums.Judged((int)lane, auto ? EJudgement.Auto : EJudgement.Perfect, 0);
+        drums.StartFire(lane, false, false);
     }
 
     private void Restart()
@@ -179,6 +238,12 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         timeMs = startMs;
         lastTick = CDTXMania.Timer.nCurrentTime;
         timeline.Seek(startMs);
+
+        //a held note and an armed wail belong to the pass before
+        if (guitarPerformance != null)
+        {
+            guitarPerformance = PlayEverything(guitarPerformance.Player);
+        }
     }
 
     private void Build(EPlayer player)
@@ -202,14 +267,14 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         else
         {
             CActPerfGuitarJudgementString judgements = Activated(new CActPerfGuitarJudgementString());
-            guitarFlush = Activated(new CActPerfGuitarLaneFlushGB());
-            firstFlushLane = player == EPlayer.Guitar1 ? 0 : 5;
+            CActPerfGuitarLaneFlushGB flush = Activated(new CActPerfGuitarLaneFlushGB());
 
             guitar = AddChild(new GuitarPlayfield(player));
             guitar.Preview();
             guitar.SetParts(null, null, progress, judgements);
-            guitar.Setup(guitarFlush, Activated(new CActPerfGuitarWailingBonus()));
+            guitar.Setup(flush, Activated(new CActPerfGuitarWailingBonus()));
             playfield = guitar;
+            guitarPerformance = PlayEverything(player);
         }
 
         playfield.dontSerialize = true;
@@ -287,7 +352,7 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         playfield = null;
         drums = null;
         guitar = null;
-        guitarFlush = null;
+        guitarPerformance = null;
     }
 
     private void Read()

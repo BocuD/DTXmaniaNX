@@ -49,15 +49,60 @@ public class GuitarPlayfield : Playfield
 
     internal int SlotX => player == EPlayer.Guitar2 ? 870 : 0;
 
-    internal void StartFire(int lane, CChip chip)
+    internal void StartFire(int lane, CChip? chip)
     {
         fire?.Start(lane, chip);
     }
 
-    internal void Wail(CChip chip)
+    internal void Wail()
     {
-        wailingBonus.Start(player, chip);
+        wailingBonus.Start(player);
         wailing?.Play();
+    }
+
+    internal void LightLanes(int lanes)
+    {
+        int first = player == EPlayer.Guitar2 ? 5 : 0;
+        for (int lane = 0; lane < 5; lane++)
+        {
+            if ((lanes & (1 << lane)) != 0)
+            {
+                laneFlush.Start(first + lane);
+            }
+        }
+    }
+
+    internal void Show(GuitarEvent e)
+    {
+        for (int lane = 0; lane < 5; lane++)
+        {
+            if ((e.FireLanes & (1 << lane)) != 0)
+            {
+                StartFire(lane, e.Chip);
+            }
+        }
+
+        switch (e.Kind)
+        {
+            case EGuitarEvent.EmptyPick:
+                if (e.Miss)
+                {
+                    Judged(EJudgement.Miss, 999);
+                }
+                break;
+
+            case EGuitarEvent.Judged:
+                Judged(e.Auto ? EJudgement.Auto : e.Judgement, e.Chip != null ? e.Chip.nLag : 0);
+                break;
+
+            case EGuitarEvent.HoldBonus:
+                scoreDisplay.AddBonus();
+                break;
+
+            case EGuitarEvent.Wail:
+                Wail();
+                break;
+        }
     }
 
     //this player has one judgement lane, unlike a drums playfield

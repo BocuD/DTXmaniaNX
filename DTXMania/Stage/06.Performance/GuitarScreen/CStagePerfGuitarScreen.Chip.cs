@@ -14,7 +14,7 @@ internal partial class CStagePerfGuitarScreen
 		int instIndex = (int)inst;
 
 		GuitarPerformance guitar = GuitarFor(inst)!;
-		guitar.UpdateNote(pChip);
+		guitar.UpdateNote(pChip, AudioMixer.Timer.nCurrentTime);
 		ApplyGuitarEvents(guitar);
 
 		if (CDTXMania.ConfigIni.bGraph有効[instIndex] && guitar.Data.HasTargetGhost)

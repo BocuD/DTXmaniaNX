@@ -23,7 +23,7 @@ internal class CActPerfGuitarWailingBonus : CActPerfCommonWailingBonus
 		bActivated = false;
 	}
 
-	public override void Start( EPlayer player, CChip r歓声Chip )
+	public override void Start( EPlayer player )
 	{
 		if ( player == EPlayer.Drums )
 		{
@@ -39,21 +39,6 @@ internal class CActPerfGuitarWailingBonus : CActPerfCommonWailingBonus
 				break;
 			}
 		}
-
-		// wails come closer together than the four animation slots, so the sound is not rationed with them
-		if ( !CDTXMania.ConfigIni.b歓声を発声する )
-		{
-			return;
-		}
-
-		if ( r歓声Chip != null )
-		{
-			CDTXMania.DTX.tPlayChip( r歓声Chip, AudioMixer.Timer.nSystemTimeMs, (int) ELane.BGM, CDTXMania.ConfigIni.n自動再生音量 );
-			return;
-		}
-
-		//guitar cheers from the left, bass from the right
-		CDTXMania.Skin.soundAudience.tPlay( 100, ( player == EPlayer.Guitar1 ) ? -50 : 50 );
 	}
 
 

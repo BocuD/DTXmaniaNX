@@ -92,7 +92,9 @@ internal class DrumsPerformance
 
     public static int PadOf(CChip chip) => ChannelPads[chip.nChannelNumber - EChannel.HiHatClose];
 
-    private bool IsAuto(CChip chip) => auto[LaneOf(chip)];
+    public static bool Plays(STAUTOPLAY auto, CChip chip) => auto[LaneOf(chip)];
+
+    private bool IsAuto(CChip chip) => Plays(auto, chip);
 
     private int AdjustFor(CChip chip) => IsAuto(chip) ? 0 : InputAdjustMs;
 

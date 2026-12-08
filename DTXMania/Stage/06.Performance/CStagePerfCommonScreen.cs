@@ -912,7 +912,7 @@ internal abstract class CStagePerfCommonScreen : CStage
         }
 
         EChartPart chart = CDTXMania.ConfigIni.ChartFor(player);
-        return new GuitarPerformance(player, chart, playerData[(int)player], timeline, bIsAutoPlay);
+        return new GuitarPerformance(player, chart, playerData[(int)player], timeline, GuitarAuto.For(player, bIsAutoPlay));
     }
 
     public static bool IsPlayed(EPlayer player) => CDTXMania.ConfigIni.IsPlayed(player);
@@ -1557,17 +1557,9 @@ internal abstract class CStagePerfCommonScreen : CStage
             return;
         }
 
-        guitar.UpdateInput();
+        guitar.UpdateInput(AudioMixer.Timer.nCurrentTime);
         guitar.Data.RecordInputDevices();
-
-        int firstLane = player == EPlayer.Guitar1 ? 0 : 5;
-        for (int lane = 0; lane < 5; lane++)
-        {
-            if ((guitar.LitLanes & (1 << lane)) != 0)
-            {
-                actLaneFlushGB.Start(firstLane + lane);
-            }
-        }
+        guitarPlayfields[(int)player - 1].LightLanes(guitar.LitLanes);
 
         ApplyGuitarEvents(guitar);
     }
@@ -1583,6 +1575,24 @@ internal abstract class CStagePerfCommonScreen : CStage
 
     protected virtual void UpdateGraph(EPlayer player) { }
 
+    //wails come closer together than the bonus animation's four slots, so the cheer is not rationed with them
+    private static void PlayCheer(EPlayer player, CChip? cheer)
+    {
+        if (!CDTXMania.ConfigIni.b歓声を発声する)
+        {
+            return;
+        }
+
+        if (cheer != null)
+        {
+            CDTXMania.DTX.tPlayChip(cheer, AudioMixer.Timer.nSystemTimeMs, (int)ELane.BGM, CDTXMania.ConfigIni.n自動再生音量);
+            return;
+        }
+
+        //guitar cheers from the left, bass from the right
+        CDTXMania.Skin.soundAudience.tPlay(100, player == EPlayer.Guitar1 ? -50 : 50);
+    }
+
     protected void ApplyGuitarEvents(GuitarPerformance guitar)
     {
         EInstrumentPart part = (EInstrumentPart)guitar.Chart;
@@ -1590,13 +1600,7 @@ internal abstract class CStagePerfCommonScreen : CStage
         GuitarPlayfield playfield = guitarPlayfields[(int)guitar.Player - 1];
         foreach (GuitarEvent e in guitar.Events)
         {
-            for (int lane = 0; lane < 5; lane++)
-            {
-                if ((e.FireLanes & (1 << lane)) != 0)
-                {
-                    playfield.StartFire(lane, e.Chip);
-                }
-            }
+            playfield.Show(e);
 
             switch (e.Kind)
             {
@@ -1613,14 +1617,9 @@ internal abstract class CStagePerfCommonScreen : CStage
                     {
                         sequencer.PlaySound(e.Chip, AudioMixer.Timer.nSystemTimeMs, part, CDTXMania.ConfigIni.n手動再生音量, e.ShiftPitch);
                     }
-                    if (e.Miss)
-                    {
-                        playfield.Judged(EJudgement.Miss, 999);
-                    }
                     break;
 
                 case EGuitarEvent.Judged:
-                    playfield.Judged(e.Auto ? EJudgement.Auto : e.Judgement, e.Chip.nLag);
                     if (!e.Auto && e.Judgement is EJudgement.Perfect or EJudgement.Great or EJudgement.Good)
                     {
                         playfield.Progress(e.Chip.nPlaybackTimeMs, e.Judgement);
@@ -1628,16 +1627,12 @@ internal abstract class CStagePerfCommonScreen : CStage
                     UpdateGraph(guitar.Player);
                     break;
 
-                case EGuitarEvent.HoldBonus:
-                    playfield.Score?.AddBonus();
-                    break;
-
                 case EGuitarEvent.HoldRelease:
                     sequencer.StopGuitarSound(part);
                     break;
 
                 case EGuitarEvent.Wail:
-                    playfield.Wail(e.Chip);
+                    PlayCheer(guitar.Player, e.Chip);
                     break;
             }
         }

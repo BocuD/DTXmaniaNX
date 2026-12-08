@@ -14,7 +14,7 @@ public class ScoreDisplay : UIGroup
     private static readonly int probeScore = AllocationProbe.Register("score");
     private static readonly int probeCombo = AllocationProbe.Register("combo");
 
-    private ScoreBonus bonus = null!;
+    private ScoreBonus? bonus;
 
     public ScoreDisplay() : base("Score")
     {
@@ -23,7 +23,7 @@ public class ScoreDisplay : UIGroup
 
     internal void AddBonus()
     {
-        bonus.Show();
+        bonus?.Show();
     }
 
     internal void Setup(CActPerfCommonScore score, CActPerfCommonCombo combo, EPlayer player, float scoreX, float comboX)
