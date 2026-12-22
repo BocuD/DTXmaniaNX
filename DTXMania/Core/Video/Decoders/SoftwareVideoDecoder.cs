@@ -25,7 +25,7 @@ public unsafe class SoftwareVideoDecoder : VideoDecoder
     private bool endOfStream;
 
     // Reuses frame pixel buffers instead of allocating one per decoded frame
-    private readonly FrameBufferPool framePool = new();
+    private readonly FrameBufferPool framePool = FrameBufferPool.Shared;
 
     public override int Width => codecContext != null ? codecContext->width : 0;
     public override int Height => codecContext != null ? codecContext->height : 0;
@@ -113,8 +113,10 @@ public unsafe class SoftwareVideoDecoder : VideoDecoder
             if (fr.num > 0 && fr.den > 0) fallbackFrameDurationSeconds = (double)fr.den / fr.num;
         }
 
-        // Initialize lastDecodedPtsSeconds so it properly starts at 0 without a timeline origin regression
-        timelineOriginPtsSeconds = double.NaN;
+        //not the first decoded frame, which after an early seek is one from the middle
+        timelineOriginPtsSeconds = stream != null && stream->start_time != ffmpeg.AV_NOPTS_VALUE
+            ? stream->start_time * ffmpeg.av_q2d(stream->time_base)
+            : double.NaN;
         lastDecodedPtsSeconds = -1;
         endOfStream = false;
 
@@ -137,6 +139,13 @@ public unsafe class SoftwareVideoDecoder : VideoDecoder
         }
 
         int seekResult = ffmpeg.av_seek_frame(formatContext, videoStreamIndex, targetPts, ffmpeg.AVSEEK_FLAG_BACKWARD);
+        if (seekResult < 0)
+        {
+            //no keyframe indexed before the target, so decode up to it from the first packet
+            long beforeStart = (stream->start_time != ffmpeg.AV_NOPTS_VALUE ? stream->start_time : 0)
+                               - (long)Math.Ceiling(10 / ffmpeg.av_q2d(stream->time_base));
+            seekResult = ffmpeg.av_seek_frame(formatContext, videoStreamIndex, beforeStart, ffmpeg.AVSEEK_FLAG_ANY);
+        }
         if (seekResult < 0)
         {
             ffmpeg.avformat_seek_file(formatContext, videoStreamIndex, long.MinValue, targetPts, long.MaxValue, ffmpeg.AVSEEK_FLAG_BACKWARD);

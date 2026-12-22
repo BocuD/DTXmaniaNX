@@ -64,6 +64,16 @@ public class UINewVideoRenderer : UIDrawable
         return false;
     }
 
+    //LoadVideo for a video already opened by VideoPlayerController.Prepare
+    public void AdoptVideo(VideoPlayerController.PreparedVideo prepared)
+    {
+        Controller.Adopt(prepared);
+        if (Controller.CurrentFrame.IsValid)
+        {
+            size.SetContent(new Vector2(Controller.CurrentFrame.Texture.Width, Controller.CurrentFrame.Texture.Height));
+        }
+    }
+
     public override void OnDeserialize()
     {
         base.OnDeserialize();
