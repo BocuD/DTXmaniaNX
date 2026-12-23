@@ -388,6 +388,8 @@ internal class CStageResult : CStage
 							{
 								cChartData.SongInformation.progress[instrument] = stPerformanceEntry[instrument].strProgress;
 							}
+
+							CDTXMania.chosenSongChart.CopyRecordsFrom(cChartData, instrument);
 						}
 					}
 				}

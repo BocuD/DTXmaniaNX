@@ -599,7 +599,8 @@ public class CStageSongSelectionNew : CStage
         actPresound.tSelectionChanged(chart);
         previewVideo?.SelectionChanged(chart);
         statusPanel?.SelectionChanged(node, chart);
-        historyPanel?.SelectionChanged(chart);
+        //a merged guitar/bass song keeps a history per half
+        historyPanel?.SelectionChanged(chart?.ForCurrentInstrument());
         densityGraph1?.SelectionChanged(node, chart);
     }
 
