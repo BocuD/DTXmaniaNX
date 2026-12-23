@@ -5,6 +5,7 @@ using DTXMania.Core;
 using DTXMania.Core.Framework;
 using DTXMania.Core.Video;
 using DTXMania.UI.Drawable;
+using DTXMania.UI.OpenGL;
 using FDK;
 
 namespace DTXMania;
@@ -18,9 +19,12 @@ namespace DTXMania;
 ///   3. otherwise its static background image,
 ///   4. otherwise nothing.
 ///
-/// Two independent layers ping-pong: the incoming source loads on the idle "back" layer and fades in over
+/// Loading runs on the thread pool; the main thread only uploads the result.
+///
+/// Two independent layers ping-pong: the incoming source is shown on the idle "back" layer and fades in over
 /// the still-visible "front" layer, so the ambient background never shows through mid-load. When the fade
 /// completes the front is hidden and the two swap roles. A selection with no background fades the front out.
+/// A load that finishes mid-fade waits for that fade to end rather than cutting it short.
 /// </summary>
 public class PreviewVideoBackground : UICoverGroup
 {
@@ -28,6 +32,8 @@ public class PreviewVideoBackground : UICoverGroup
     //short and deliberate, so they play from the very start
     private const double BackgroundVideoStartSeconds = 5.0;
     private const int FadeDurationMs = 400;
+
+    private const int MaxImageDimension = 1920;
 
     //the background fills the virtual render area regardless of the source's native resolution
     private static readonly Vector2 BackgroundSize = new(1280, 720);
@@ -55,6 +61,36 @@ public class PreviewVideoBackground : UICoverGroup
         public static readonly BackgroundSource None = new(SourceKind.None, string.Empty, false);
 
         public string Key => $"{Kind}|{Path}";
+    }
+
+    //copied on the main thread, so the worker never touches song data
+    private readonly record struct SourceRequest(
+        string Folder, string ChartFile, string Premovie, string Background, bool VideoEnabled)
+    {
+        public static SourceRequest From(CChartData chart, bool videoEnabled) => new(
+            chart.FileInformation.AbsoluteFolderPath,
+            chart.FileInformation.AbsoluteFilePath,
+            chart.SongInformation.Premovie,
+            chart.SongInformation.Backgound,
+            videoEnabled);
+    }
+
+    //a loaded source, waiting for the main thread to show it
+    private sealed class PreparedBackground : IDisposable
+    {
+        public BackgroundSource Source = BackgroundSource.None;
+
+        //already being shown, so nothing was loaded
+        public bool Unchanged;
+
+        public VideoPlayerController.PreparedVideo? Video;
+        public DecodedPixels Image;
+
+        public void Dispose()
+        {
+            Video?.Dispose();
+            Video = null;
+        }
     }
 
     private enum FadeMode
@@ -99,12 +135,12 @@ public class PreviewVideoBackground : UICoverGroup
         public SourceKind Kind => kind;
         public string SourceKey => sourceKey;
 
-        public bool Show(BackgroundSource source)
+        public bool Show(PreparedBackground prepared)
         {
-            bool ok = source.Kind switch
+            bool ok = prepared.Source.Kind switch
             {
-                SourceKind.Video => LoadVideo(source.Path, source.SeekIntoClip),
-                SourceKind.Image => LoadImage(source.Path),
+                SourceKind.Video => ShowVideo(prepared),
+                SourceKind.Image => ShowImage(prepared),
                 _ => false
             };
 
@@ -114,32 +150,30 @@ public class PreviewVideoBackground : UICoverGroup
                 return false;
             }
 
-            sourceKey = source.Key;
+            sourceKey = prepared.Source.Key;
             return true;
         }
 
-        private bool LoadVideo(string path, bool seekIntoClip)
+        private bool ShowVideo(PreparedBackground prepared)
         {
-            //LoadVideo also returns false when video playback is disabled in the config
-            if (!video.LoadVideo(path))
+            VideoPlayerController.PreparedVideo? clip = prepared.Video;
+            prepared.Video = null;
+            if (clip == null)
             {
                 return false;
             }
 
-            //LoadVideo resets the size to the video's native resolution
+            video.AdoptVideo(clip);
+            if (!video.Controller.CurrentFrame.IsValid)
+            {
+                return false;
+            }
+
+            //adopting resets the size to the native resolution
             video.size = BackgroundSize;
 
-            //SyncToSeconds rather than SeekToSeconds/ForceSeekAndRender, which decode up to the target on
-            //the main thread and cause a song-switch hitch. This only flushes and issues the demuxer seek,
-            //leaving the catch-up to the decoder thread; the fade hides the brief transition
-            if (seekIntoClip)
-            {
-                double duration = video.Controller.CurrentFrame.TotalDurationSeconds;
-                if (duration > BackgroundVideoStartSeconds + 1.0)
-                {
-                    video.Controller.SyncToSeconds(BackgroundVideoStartSeconds);
-                }
-            }
+            imageTexture?.Dispose();
+            imageTexture = null;
 
             kind = SourceKind.Video;
             image.isVisible = false;
@@ -147,14 +181,22 @@ public class PreviewVideoBackground : UICoverGroup
             return true;
         }
 
-        private bool LoadImage(string path)
+        private bool ShowImage(PreparedBackground prepared)
         {
-            BaseTexture tex = BaseTexture.LoadFromPath(path);
+            DecodedPixels pixels = prepared.Image;
+            if (!pixels.IsValid)
+            {
+                return false;
+            }
+
+            BaseTexture tex = BaseTexture.LoadFromMemory(pixels.Rgba, pixels.Width, pixels.Height, pixels.Name);
             if (!tex.IsValid())
             {
                 tex.Dispose();
                 return false;
             }
+
+            video.Controller.Unload();
 
             image.SetTextureAndFit(tex);
             image.size = BackgroundSize;
@@ -175,6 +217,8 @@ public class PreviewVideoBackground : UICoverGroup
             image.color.Alpha = 0f;
             kind = SourceKind.None;
             sourceKey = string.Empty;
+
+            video.Controller.Unload();
             imageTexture?.Dispose();
             imageTexture = null;
         }
@@ -227,6 +271,10 @@ public class PreviewVideoBackground : UICoverGroup
     private CChartData? lastChart;
     private bool enabled;
 
+    //a finished load waits in readyToShow for a running fade to end
+    private Task<PreparedBackground>? loadTask;
+    private PreparedBackground? readyToShow;
+
     private FadeMode fadeMode = FadeMode.None;
     private CCounter? ctWaitForPlayback;
     private CCounter? ctFade;
@@ -259,6 +307,9 @@ public class PreviewVideoBackground : UICoverGroup
             return;
         }
 
+        //still loading for the previous selection
+        DiscardLoads();
+
         pendingChart = chart;
         pendingChartPath = chartPath;
 
@@ -276,6 +327,7 @@ public class PreviewVideoBackground : UICoverGroup
         UpdateEnabled();
         UpdateDebounce();
         UpdateFade();
+        UpdateLoad();
 
         PlaceToCover();
         UpdateLocalTransformMatrix();
@@ -306,6 +358,7 @@ public class PreviewVideoBackground : UICoverGroup
         pendingChartPath = null;
         loadedChartPath = null;
         ctWaitForPlayback = null;
+        DiscardLoads();
         FadeOutCurrent();
     }
 
@@ -338,32 +391,88 @@ public class PreviewVideoBackground : UICoverGroup
     {
         loadedChartPath = pendingChartPath;
 
-        BackgroundSource source = ResolveSource(pendingChart);
+        SourceRequest? request = pendingChart == null
+            ? null
+            : SourceRequest.From(pendingChart, CDTXMania.ConfigIni.bAVIEnabled);
 
-        //snap an in-progress fade to completion, so front is the fully-shown layer before we decide what
-        //to do next. Keeps the two roles consistent under rapid selection changes
-        if (fadeMode != FadeMode.None)
+        //what is shown once a running fade ends, eg: another chart of the same song doesn't load again
+        string settledKey = fadeMode switch
         {
-            FinishFade();
+            FadeMode.CrossIn => back.SourceKey,
+            FadeMode.FadeOut => string.Empty,
+            _ => front.SourceKey
+        };
+
+        DiscardLoads();
+        loadTask = Task.Run(() => Prepare(request, settledKey));
+    }
+
+    private void UpdateLoad()
+    {
+        if (loadTask is { IsCompleted: true })
+        {
+            readyToShow = loadTask.IsCompletedSuccessfully ? loadTask.Result : null;
+            loadTask = null;
         }
 
+        if (readyToShow == null || fadeMode != FadeMode.None)
+        {
+            return;
+        }
+
+        PreparedBackground prepared = readyToShow;
+        readyToShow = null;
+
+        try
+        {
+            Apply(prepared);
+        }
+        finally
+        {
+            //whatever the layer didn't take
+            prepared.Dispose();
+        }
+    }
+
+    private void Apply(PreparedBackground prepared)
+    {
         //already showing exactly this source
-        if (string.Equals(source.Key, front.SourceKey, StringComparison.Ordinal))
+        if (prepared.Unchanged ||
+            string.Equals(prepared.Source.Key, front.SourceKey, StringComparison.Ordinal))
         {
             return;
         }
 
         //nothing to show, or the incoming source failed to load, so fade the current front out
-        if (source.Kind == SourceKind.None || !back.Show(source))
+        if (prepared.Source.Kind == SourceKind.None || !back.Show(prepared))
         {
             FadeOutCurrent();
             return;
         }
 
-        //the incoming source is loaded on the back layer, so fade it in over the front
+        //fade the back layer in over the front
         back.SetAlpha(0f);
         fadeMode = FadeMode.CrossIn;
         ctFade = new CCounter(0, Math.Max(1, FadeDurationMs), 1, CDTXMania.Timer);
+    }
+
+    private void DiscardLoads()
+    {
+        if (loadTask != null)
+        {
+            //left to finish, then released
+            loadTask.ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully)
+                {
+                    t.Result.Dispose();
+                }
+            }, TaskScheduler.Default);
+            loadTask = null;
+        }
+
+        readyToShow?.Dispose();
+        readyToShow = null;
     }
 
     private void FadeOutCurrent()
@@ -426,20 +535,58 @@ public class PreviewVideoBackground : UICoverGroup
         ctFade = null;
     }
 
-    private static BackgroundSource ResolveSource(CChartData? chart)
+    //runs on the thread pool, so no GL work
+    private static PreparedBackground Prepare(SourceRequest? request, string settledKey)
     {
-        if (chart == null)
+        var prepared = new PreparedBackground();
+
+        try
+        {
+            BackgroundSource source = ResolveSource(request);
+            prepared.Source = source;
+
+            if (string.Equals(source.Key, settledKey, StringComparison.Ordinal))
+            {
+                prepared.Unchanged = true;
+                return prepared;
+            }
+
+            switch (source.Kind)
+            {
+                case SourceKind.Video:
+                    prepared.Video = VideoPlayerController.Prepare(source.Path,
+                        source.SeekIntoClip ? BackgroundVideoStartSeconds : 0);
+                    break;
+
+                case SourceKind.Image:
+                    prepared.Image = AsyncTextureUploader.DecodeImage(source.Path, MaxImageDimension);
+                    break;
+            }
+        }
+        catch (Exception e)
+        {
+            Trace.TraceWarning($"Preview background load failed: {e}");
+            prepared.Dispose();
+            return new PreparedBackground();
+        }
+
+        return prepared;
+    }
+
+    private static BackgroundSource ResolveSource(SourceRequest? request)
+    {
+        if (request is not { } chart)
         {
             return BackgroundSource.None;
         }
 
-        string folder = chart.FileInformation.AbsoluteFolderPath;
+        string folder = chart.Folder;
 
         //video sources only when playback is enabled, otherwise fall through to the static image
-        if (CDTXMania.ConfigIni.bAVIEnabled)
+        if (chart.VideoEnabled)
         {
             //1. preview movie, played from the start
-            string premovie = chart.SongInformation.Premovie;
+            string premovie = chart.Premovie;
             if (!string.IsNullOrEmpty(premovie))
             {
                 string path = folder + premovie;
@@ -450,7 +597,7 @@ public class PreviewVideoBackground : UICoverGroup
             }
 
             //2. background video defined as an AVI chip on the movie channel, seeked past the intro
-            string? backgroundVideo = FindBackgroundVideo(chart.FileInformation.AbsoluteFilePath, folder);
+            string? backgroundVideo = FindBackgroundVideo(chart.ChartFile, folder);
             if (backgroundVideo != null)
             {
                 return new BackgroundSource(SourceKind.Video, backgroundVideo, seekIntoClip: true);
@@ -458,7 +605,7 @@ public class PreviewVideoBackground : UICoverGroup
         }
 
         //3. static background image
-        string background = chart.SongInformation.Backgound;
+        string background = chart.Background;
         if (!string.IsNullOrEmpty(background))
         {
             string path = folder + background;
@@ -598,6 +745,7 @@ public class PreviewVideoBackground : UICoverGroup
 
     public override void Dispose()
     {
+        DiscardLoads();
         front.Dispose();
         back.Dispose();
         base.Dispose();

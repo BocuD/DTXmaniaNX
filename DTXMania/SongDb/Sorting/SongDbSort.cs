@@ -1,4 +1,4 @@
-﻿namespace DTXMania.SongDb.Sorting;
+namespace DTXMania.SongDb.Sorting;
 
 public abstract class SongDbSort
 {
@@ -49,17 +49,23 @@ public abstract class SongDbSort
         });
     }
     
-    protected static void OrderByLastPlayedDate(List<SongNode> nodes)
+    //null if it was never played on the current instrument
+    protected static DateTime? GetLastPlayed(SongNode node)
     {
-        nodes.Sort((a, b) =>
-        {
-            CChartData? chartA = a.charts.FirstOrDefault(x => x != null && x.ScoreIniInformation.FileSize != 0);
-            CChartData? chartB = b.charts.FirstOrDefault(x => x != null && x.ScoreIniInformation.FileSize != 0);
-            
-            DateTime lastPlayedA = chartA == null ? DateTime.MinValue : chartA.ScoreIniInformation.LastModified;
-            DateTime lastPlayedB = chartB == null ? DateTime.MinValue : chartB.ScoreIniInformation.LastModified;
+        return node.charts
+            .Where(chart => chart != null && chart.HasChartForCurrentMode())
+            .Select(chart => chart.ForCurrentInstrument().ScoreIniInformation)
+            .Where(scoreIni => scoreIni.FileSize != 0)
+            .Max(scoreIni => (DateTime?)scoreIni.LastModified);
+    }
 
-            return lastPlayedA.CompareTo(lastPlayedB);
-        });
+    protected static List<SongNode> OrderByLastPlayedDate(List<SongNode> nodes)
+    {
+        return nodes
+            .OrderByDescending(node => node.nodeType == SongNode.ENodeType.BACKBOX)
+            .ThenByDescending(GetLastPlayed)
+            .ThenBy(node => node.title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(node => node.path, StringComparer.Ordinal)
+            .ToList();
     }
 }

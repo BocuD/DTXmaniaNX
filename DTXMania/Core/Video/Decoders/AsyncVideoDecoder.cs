@@ -35,15 +35,9 @@ public unsafe class AsyncVideoDecoder : VideoDecoder
 
     // Reuses frame pixel buffers instead of allocating one per decoded frame, which
     // otherwise churns the Large Object Heap and triggers periodic gen2 GC hitches.
-    private readonly FrameBufferPool framePool = new();
+    private readonly FrameBufferPool framePool = FrameBufferPool.Shared;
 
     internal static readonly Framework.OffThreadStats Stats = new("Video decode");
-
-    // Incremented under decodeSync on every SeekTo. Frames decoded under an older
-    // generation are discarded at enqueue time, eliminating the race where the
-    // worker thread decodes a frame just before a seek and enqueues it just after
-    // the seek cleared the queue.
-    private long seekGeneration;
 
     public override int Width => codecContext != null ? codecContext->width : 0;
     public override int Height => codecContext != null ? codecContext->height : 0;
@@ -142,9 +136,11 @@ public unsafe class AsyncVideoDecoder : VideoDecoder
             if (fr.num > 0 && fr.den > 0) fallbackFrameDurationSeconds = (double)fr.den / fr.num;
         }
 
-        timelineOriginPtsSeconds = double.NaN;
+        //not the first decoded frame, which after an early seek is one from the middle
+        timelineOriginPtsSeconds = stream != null && stream->start_time != ffmpeg.AV_NOPTS_VALUE
+            ? stream->start_time * ffmpeg.av_q2d(stream->time_base)
+            : double.NaN;
         lastDecodedPtsSeconds = -1;
-        seekGeneration = 0;
         
         // Start background decoding thread. Run it below normal priority: on low-core
         // CPUs (e.g. a dual-core Celeron) the per-frame decode + sws_scale burst can
@@ -180,62 +176,38 @@ public unsafe class AsyncVideoDecoder : VideoDecoder
                 continue;
             }
 
-            // Snapshot the seek generation BEFORE decoding. If SeekTo bumps the
-            // counter while we're decoding, the frame we produce is stale and
-            // must not be enqueued; the seek already cleared the queue and
-            // anything we'd push would be a frame from a pre-seek timeline.
-            long genAtStart;
+            bool reachedEof;
+
+            //one step under decodeSync, so a seek or blocking read can't land in between
             lock (decodeSync)
             {
-                genAtStart = seekGeneration;
-            }
+                long decodeStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                long decodeAllocated = GC.GetAllocatedBytesForCurrentThread();
 
-            long decodeStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            long decodeAllocated = GC.GetAllocatedBytesForCurrentThread();
-
-            if (TryDecodeOneFrame(out DecodedFrameData data, out bool reachedEof))
-            {
-                long decodeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - decodeStarted;
-                long decodeBytes = GC.GetAllocatedBytesForCurrentThread() - decodeAllocated;
-
-                bool enqueued = false;
-                int depth;
-                lock (queueSync)
+                if (TryDecodeOneFrame(out DecodedFrameData data, out reachedEof))
                 {
-                    // Re-check generation under queueSync. We don't need decodeSync here
-                    // because seekGeneration is only written under decodeSync AND the queue
-                    // is cleared under queueSync within that same critical section
-                    // (see SeekTo), so observing the current generation through the
-                    // happens-before edge of acquiring queueSync is safe.
-                    if (!stopRequested && Volatile.Read(ref seekGeneration) == genAtStart)
+                    long decodeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - decodeStarted;
+                    long decodeBytes = GC.GetAllocatedBytesForCurrentThread() - decodeAllocated;
+
+                    int depth;
+                    lock (queueSync)
                     {
                         decodedFrames.Enqueue(data);
-                        enqueued = true;
+                        depth = decodedFrames.Count;
                     }
 
-                    depth = decodedFrames.Count;
+                    Stats.Record(decodeTicks, decodeBytes, depth);
                 }
-
-                Stats.Record(decodeTicks, decodeBytes, depth);
-
-                // Stale frame from a pre-seek timeline (or shutting down): recycle its
-                // buffer rather than letting it become garbage.
-                if (!enqueued) framePool.Return(data.RgbaData);
-            }
-            else if (reachedEof)
-            {
-                lock (queueSync)
+                else if (reachedEof)
                 {
-                    // Only mark EOF if no seek has happened since we started this decode pass.
-                    // Otherwise the EOF is stale (e.g. we hit EOF reading the pre-seek timeline
-                    // because the seek raced in mid-read) and the next decode will recover.
-                    if (Volatile.Read(ref seekGeneration) == genAtStart)
+                    lock (queueSync)
                     {
                         endOfStreamReached = true;
                     }
                 }
-                Thread.Sleep(5);
             }
+
+            if (reachedEof) Thread.Sleep(5);
         }
     }
 
@@ -340,6 +312,13 @@ public unsafe class AsyncVideoDecoder : VideoDecoder
             int seekResult = ffmpeg.av_seek_frame(formatContext, videoStreamIndex, targetPts, ffmpeg.AVSEEK_FLAG_BACKWARD);
             if (seekResult < 0)
             {
+                //no keyframe indexed before the target, so decode up to it from the first packet
+                long beforeStart = (stream->start_time != ffmpeg.AV_NOPTS_VALUE ? stream->start_time : 0)
+                                   - (long)Math.Ceiling(10 / ffmpeg.av_q2d(stream->time_base));
+                seekResult = ffmpeg.av_seek_frame(formatContext, videoStreamIndex, beforeStart, ffmpeg.AVSEEK_FLAG_ANY);
+            }
+            if (seekResult < 0)
+            {
                 ffmpeg.avformat_seek_file(formatContext, videoStreamIndex, long.MinValue, targetPts, long.MaxValue, ffmpeg.AVSEEK_FLAG_BACKWARD);
             }
             
@@ -350,10 +329,7 @@ public unsafe class AsyncVideoDecoder : VideoDecoder
 
             Volatile.Write(ref catchupTargetBits, BitConverter.DoubleToInt64Bits(double.NaN));
 
-            // Bump the generation *and* clear the queue while still holding decodeSync.
-            // This pins both operations into a single critical section so the worker
-            // thread cannot observe a half-applied seek.
-            Volatile.Write(ref seekGeneration, seekGeneration + 1);
+            //still under decodeSync, so the worker can't see a half applied seek
             lock (queueSync)
             {
                 // Recycle the buffers of any queued frames before discarding them.
@@ -384,16 +360,17 @@ public unsafe class AsyncVideoDecoder : VideoDecoder
 
     public override bool GetNextFrameBlocking(out DecodedFrameData data)
     {
-        // First check if the async thread already resolved it
-        if (TryGetDecodedFrame(out data)) return true;
-
-        // If the queue is empty, synchronously decode on the calling thread to guarantee instant snap.
-        // The inner lock(decodeSync) within TryDecodeOneFrame ensures thread safety alongside the background loop.
-        const int maxSeekAttempts = 1000;
-        for (int i = 0; i < maxSeekAttempts; i++)
+        //keeps the worker from taking the next frame after the queue was found empty
+        lock (decodeSync)
         {
-            if (TryDecodeOneFrame(out data, out bool eof)) return true;
-            if (eof) break;
+            if (TryGetDecodedFrame(out data)) return true;
+
+            const int maxSeekAttempts = 1000;
+            for (int i = 0; i < maxSeekAttempts; i++)
+            {
+                if (TryDecodeOneFrame(out data, out bool eof)) return true;
+                if (eof) break;
+            }
         }
 
         data = default;
@@ -451,6 +428,15 @@ public unsafe class AsyncVideoDecoder : VideoDecoder
             if (codecContext != null) { AVCodecContext* cc = codecContext; ffmpeg.avcodec_free_context(&cc); codecContext = null; }
             if (formatContext != null) { AVFormatContext* fc = formatContext; ffmpeg.avformat_close_input(&fc); formatContext = null; }
         }
+
+        lock (queueSync)
+        {
+            while (decodedFrames.Count > 0)
+            {
+                framePool.Return(decodedFrames.Dequeue().RgbaData);
+            }
+        }
+
         GC.SuppressFinalize(this);
     }
 }

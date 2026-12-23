@@ -390,6 +390,26 @@ public class CChartData
         return bChartExistForMode;
     }
 
+    //called after a play, so sorting by last played doesn't need a rescan
+    public void UpdateScoreIniInformation()
+    {
+        FileInfo info = new(FileInformation.AbsoluteFilePath + ".score.ini");
+
+        //without score saving there is no file, but it was still played just now
+        ScoreIniInformation = info.Exists
+            ? new STScoreIniInformation(info.LastWriteTime, info.Length)
+            : new STScoreIniInformation(DateTime.Now, 1L);
+    }
+
+    //update merged guitar/bass proxy from the chart that was played
+    public void CopyRecordsFrom(CChartData source, int instrument)
+    {
+        SongInformation.FullCombo[instrument] = source.SongInformation.FullCombo[instrument];
+        SongInformation.HighCompletionRate[instrument] = source.SongInformation.HighCompletionRate[instrument];
+        SongInformation.BestRank[instrument] = source.SongInformation.BestRank[instrument];
+        SongInformation.progress[instrument] = source.SongInformation.progress[instrument];
+    }
+
     public void LoadScoreFile()
     {
         string path = FileInformation.AbsoluteFilePath + ".score.ini";

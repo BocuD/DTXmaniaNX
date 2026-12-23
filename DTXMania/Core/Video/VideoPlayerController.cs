@@ -2,6 +2,7 @@
 using System.Numerics;
 using DTXMania.Core.Video.Decoders;
 using DTXMania.UI.Drawable;
+using DTXMania.UI.DynamicElements;
 using Hexa.NET.ImGui;
 using NativeFileDialog.Extended;
 
@@ -42,30 +43,126 @@ public class VideoPlayerController : IDisposable
     // Core atomic state constraint
     public DisplayedFrame CurrentFrame { get; private set; } = DisplayedFrame.Empty;
 
+    [DataField] public bool IsPlaying { get; set; }
+
+    [DataField] public int Width => CurrentFrame.IsValid ? CurrentFrame.Texture?.Width ?? 0 : 0;
+    [DataField] public int Height => CurrentFrame.IsValid ? CurrentFrame.Texture?.Height ?? 0 : 0;
+
+    //wider than 3:2
+    [DataField] public bool IsWide => Height > 0 && (float)Width / Height > 1.5f;
+
     // Transient UI tracking
     private bool inspectorSeekDragging;
     private float inspectorSeekSeconds;
     private string errorMessage = string.Empty;
 
+    /// <summary>
+    /// An opened decoder and its first frame, not uploaded yet. Dispose it if it ends up unused
+    /// </summary>
+    public sealed class PreparedVideo : IDisposable
+    {
+        internal VideoDecoder? Decoder;
+        internal DecodedFrameData FirstFrame;
+        public string Path { get; }
+
+        internal PreparedVideo(VideoDecoder decoder, DecodedFrameData firstFrame, string path)
+        {
+            Decoder = decoder;
+            FirstFrame = firstFrame;
+            Path = path;
+        }
+
+        public void Dispose()
+        {
+            VideoDecoder? d = Decoder;
+            Decoder = null;
+            if (d == null) return;
+
+            d.ReturnFrameBuffer(FirstFrame.RgbaData);
+            DisposeInBackground(d);
+        }
+    }
+
+    /// <summary>
+    /// Opens a video at <paramref name="startSeconds"/>, or at 0 if the clip is too short. Slow but GL-free,
+    /// so it can run off the main thread. Returns null on failure
+    /// </summary>
+    public static PreparedVideo? Prepare(string path, double startSeconds = 0, bool useSoftwareDecoder = false)
+    {
+        VideoDecoder newDecoder = useSoftwareDecoder ? new SoftwareVideoDecoder() : new AsyncVideoDecoder();
+
+        try
+        {
+            if (!newDecoder.TryOpen(path))
+            {
+                newDecoder.Dispose();
+                return null;
+            }
+
+            double start = Math.Max(0, startSeconds);
+            if (start > 0 && newDecoder.DurationSeconds < start + 1.0)
+            {
+                start = 0;
+            }
+
+            newDecoder.SeekTo(start);
+            if (!newDecoder.GetNextFrameBlocking(out DecodedFrameData first))
+            {
+                newDecoder.Dispose();
+                return null;
+            }
+
+            return new PreparedVideo(newDecoder, first, path);
+        }
+        catch (Exception e)
+        {
+            Trace.TraceWarning($"Failed to prepare video {path}: {e}");
+            newDecoder.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Swaps in a prepared video and takes ownership of it. Main thread only
+    /// </summary>
+    public void Adopt(PreparedVideo prepared)
+    {
+        VideoDecoder? newDecoder = prepared.Decoder;
+        prepared.Decoder = null;
+        if (newDecoder == null) return;
+
+        ReleaseDecoder();
+
+        decoder = newDecoder;
+        CurrentSourcePath = prepared.Path;
+
+        ApplyFrameDataAtomic(prepared.FirstFrame);
+
+        clockOffsetSeconds = CurrentFrame.TimeSeconds;
+        clock.Restart();
+        if (IsPaused) clock.Stop();
+
+        errorMessage = string.Empty;
+    }
+
+    /// <summary>
+    /// Releases the current video, but keeps the textures for the next one
+    /// </summary>
+    public void Unload()
+    {
+        ReleaseDecoder();
+    }
+
     public bool TryLoadVideo(string path)
     {
-        VideoDecoder newDecoder = UseSoftwareDecoder ? new SoftwareVideoDecoder() : new AsyncVideoDecoder();
-        if (!newDecoder.TryOpen(path))
+        PreparedVideo? prepared = Prepare(path, 0, UseSoftwareDecoder);
+        if (prepared == null)
         {
-            newDecoder.Dispose();
             errorMessage = "Failed to load video format or allocate decoder contexts.";
             return false;
         }
 
-        CleanupCurrentVideo();
-        
-        decoder = newDecoder;
-        CurrentSourcePath = path;
-        
-        // Ensure atomic sync from second 0 immediately upon loading
-        ForceSeekAndRender(0);
-        errorMessage = string.Empty;
-
+        Adopt(prepared);
         return true;
     }
 
@@ -340,13 +437,42 @@ public class VideoPlayerController : IDisposable
         ImGui.PopID();
     }
 
-    private void CleanupCurrentVideo()
+    private void ReleaseDecoder()
     {
-        if (decoder != null)
+        VideoDecoder? old = decoder;
+        decoder = null;
+
+        CurrentFrame = DisplayedFrame.Empty;
+        CurrentSourcePath = null;
+        clock.Stop();
+        clock.Reset();
+        clockOffsetSeconds = 0;
+
+        if (old != null)
         {
-            decoder.Dispose();
-            decoder = null;
+            DisposeInBackground(old);
         }
+    }
+
+    //disposing joins the decode thread, which would hitch the main thread
+    private static void DisposeInBackground(VideoDecoder decoder)
+    {
+        Task.Run(() =>
+        {
+            try
+            {
+                decoder.Dispose();
+            }
+            catch (Exception e)
+            {
+                Trace.TraceWarning($"Video decoder dispose failed: {e}");
+            }
+        });
+    }
+
+    public void Dispose()
+    {
+        ReleaseDecoder();
 
         // CurrentFrame.Texture is one of the ring entries, so dispose via the ring to
         // avoid a double free.
@@ -357,15 +483,6 @@ public class VideoPlayerController : IDisposable
         }
         textureRingIndex = 0;
 
-        CurrentFrame = DisplayedFrame.Empty;
-        clock.Stop();
-        clock.Reset();
-        clockOffsetSeconds = 0;
-    }
-
-    public void Dispose()
-    {
-        CleanupCurrentVideo();
         GC.SuppressFinalize(this);
     }
 }
