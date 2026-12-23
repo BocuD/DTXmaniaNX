@@ -49,37 +49,23 @@ public abstract class SongDbSort
         });
     }
     
-    protected static void OrderByLastPlayedDate(List<SongNode> nodes)
+    //null if it was never played on the current instrument
+    protected static DateTime? GetLastPlayed(SongNode node)
     {
-        nodes.Sort((a, b) =>
-        {
-            if (a.nodeType == SongNode.ENodeType.BACKBOX) return -1;
-            if (b.nodeType == SongNode.ENodeType.BACKBOX) return 1;
+        return node.charts
+            .Where(chart => chart != null && chart.HasChartForCurrentMode())
+            .Select(chart => chart.ForCurrentInstrument().ScoreIniInformation)
+            .Where(scoreIni => scoreIni.FileSize != 0)
+            .Max(scoreIni => (DateTime?)scoreIni.LastModified);
+    }
 
-            CChartData? chartA = a.charts
-                .Where(x => x != null && x.HasChartForCurrentMode())
-                .Select(x => x.ForCurrentInstrument())
-                .Where(x => x != null && x.ScoreIniInformation.FileSize != 0)
-                .OrderByDescending(x => x.ScoreIniInformation.LastModified)
-                .FirstOrDefault();
-
-            CChartData? chartB = b.charts
-                .Where(x => x != null && x.HasChartForCurrentMode())
-                .Select(x => x.ForCurrentInstrument())
-                .Where(x => x != null && x.ScoreIniInformation.FileSize != 0)
-                .OrderByDescending(x => x.ScoreIniInformation.LastModified)
-                .FirstOrDefault();
-
-            DateTime lastPlayedA = chartA == null ? DateTime.MinValue : chartA.ScoreIniInformation.LastModified;
-            DateTime lastPlayedB = chartB == null ? DateTime.MinValue : chartB.ScoreIniInformation.LastModified;
-
-            int cmp = lastPlayedB.CompareTo(lastPlayedA);
-            if (cmp != 0) return cmp;
-
-            cmp = string.Compare(a.title, b.title, StringComparison.OrdinalIgnoreCase);
-            if (cmp != 0) return cmp;
-
-            return string.Compare(a.path, b.path, StringComparison.Ordinal);
-        });
+    protected static List<SongNode> OrderByLastPlayedDate(List<SongNode> nodes)
+    {
+        return nodes
+            .OrderByDescending(node => node.nodeType == SongNode.ENodeType.BACKBOX)
+            .ThenByDescending(GetLastPlayed)
+            .ThenBy(node => node.title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(node => node.path, StringComparer.Ordinal)
+            .ToList();
     }
 }

@@ -659,11 +659,8 @@ internal partial class CDTXMania
 
         if (!bCompactMode)
         {
-            chosenChartData?.UpdateScoreIniInformation();
-            if (chosenSong != null && confirmedSongDifficulty >= 0 && confirmedSongDifficulty < chosenSong.charts.Length)
-            {
-                chosenSong.charts[confirmedSongDifficulty]?.UpdateScoreIniInformation();
-            }
+            chosenChartData.UpdateScoreIniInformation();
+            chosenSongChart.ScoreIniInformation = chosenChartData.ScoreIniInformation;
         }
 
         return ini;
@@ -731,12 +728,14 @@ internal partial class CDTXMania
     
     public static SongNode chosenSong { get; private set; }
     public static CChartData chosenChartData { get; private set; }
+    public static CChartData chosenSongChart { get; private set; }
     public static int confirmedSongDifficulty { get; private set; }
     
     public static void UpdateSelection(SongNode song, CChartData chartData, int difficulty)
     {
         chosenSong = song;
 
+        chosenSongChart = chartData;
         chosenChartData = chartData?.ForCurrentInstrument();
         confirmedSongDifficulty = difficulty;
     }
