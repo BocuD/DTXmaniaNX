@@ -197,7 +197,7 @@ public sealed class AsyncTextureUploader
         // Resize also normalizes to RGBA8888 / Unpremul in a single step (identity resample when
         // the source is already within bounds).
         SKImageInfo info = new(targetWidth, targetHeight, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        using SKBitmap? resized = decoded.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+        using SKBitmap? resized = decoded.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
         if (resized == null)
         {
             return default;
