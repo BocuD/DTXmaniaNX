@@ -28,6 +28,7 @@ public class QuickMenu : UIGroup
 
     //part of the component, so the clip addresses them by name and a skin can move them
     private ConfigList? list;
+    private UIGroup? side;
     private ConfigDescriptionPanel? description;
     private ConfigPlayfieldPreview? preview;
     private UIQuad? dim;
@@ -43,6 +44,7 @@ public class QuickMenu : UIGroup
     protected override void OnContentLoaded()
     {
         list = FindChild<ConfigList>();
+        side = GetChild<UIGroup>("Side");
         description = FindChild<ConfigDescriptionPanel>();
         preview = FindChild<ConfigPlayfieldPreview>();
         dim = FindChild<UIQuad>();
@@ -130,8 +132,7 @@ public class QuickMenu : UIGroup
         return select?.selectedChart?.ForCurrentInstrument().FileInformation.AbsoluteFilePath;
     }
 
-    //what the canvas is wide decides whether the playfield has to move over at all. The menu hangs off
-    //the left edge, so its own coordinates are canvas coordinates across
+    //the menu hangs off the left edge, so its own coordinates are canvas coordinates across
     private void LayoutForCanvas()
     {
         Vector2 canvas = UICanvas.canvasSize;
@@ -150,21 +151,35 @@ public class QuickMenu : UIGroup
 
         preview.position = new Vector3(designLeft, -UICanvas.logicalSize.Y / 2f, 0);
 
-        //drums reach from 296, and the list ends where its rows end
-        float listRight = (list != null ? list.position.X : 0) + ListWidth;
-        float lanesLeft = designLeft + DrumsLanesLeft;
-        preview.drumsX = MathF.Max(0, listRight + ListGap - lanesLeft);
-
-        if (description != null)
+        //closing hides the preview straight away, and the list slides out from where it was
+        if (side == null || list == null || isClosing)
         {
-            description.position.X = lanesLeft + preview.drumsX - DescriptionWidth - ListGap;
+            return;
         }
+
+        //anchored to the right edge. It only gets smaller when the previewed lanes leave too little room
+        float right = canvas.X - EdgeMargin;
+        float listScale = 1f;
+        if (preview.ShowsPlayfield)
+        {
+            float room = right - preview.LanesRight + ArrowOverlap;
+            listScale = Math.Clamp(room / (ListReachRight - ListReachLeft), MinListScale, 1f);
+        }
+
+        list.scale = new Vector3(listScale, listScale, 1f);
+        side.position.X = right - ListReachRight * listScale;
     }
 
     public override void Draw(Matrix4x4 parentMatrix)
     {
         EnsureContent();
         LayoutForCanvas();
+
+        //the chart can change under the menu, eg: guitar and bass swapped
+        if (preview != null && isVisible && !isClosing)
+        {
+            preview.chartPath = SelectedChartPath();
+        }
 
         //the close animation decides when the menu is actually gone
         if (isClosing && animator is { isPlaying: false })
@@ -195,20 +210,21 @@ public class QuickMenu : UIGroup
     {
         UIGroup root = new("QuickMenu");
 
-        ConfigList list = root.AddChild(new ConfigList(20, 8));
+        //code moves this beside the previewed playfield. The clips slide the list inside it
+        UIGroup side = root.AddChild(new UIGroup("Side"));
+        ConfigList list = side.AddChild(new ConfigList(20, 8));
         list.name = "List";
 
-        //drums are wide, so they sit right of the list. Guitar has room to be centred
+        //centres the guitar lanes
         ConfigPlayfieldPreview preview = root.AddChild(new ConfigPlayfieldPreview());
         preview.name = "Preview";
-        preview.drumsX = 190;
         preview.guitarX = 455;
         preview.renderOrder = -1;
 
         //position is relative to the centre-anchored menu
         ConfigDescriptionPanel description = root.AddChild(new ConfigDescriptionPanel());
         description.name = "Description";
-        description.position = new Vector3(141 - 400, -138, 0);
+        description.position = new Vector3(DescriptionLeft, -138, 0);
         description.renderOrder = 1;
 
         root.AddChild(new UIQuad
@@ -218,10 +234,9 @@ public class QuickMenu : UIGroup
             renderOrder = -2
         });
 
-        //where the list ends up is the open clip's last keyframe, so a skin moves the menu by moving that
         root.animator = new Animator();
-        root.animator.Add(Slide(OpenClip, from: -400.0f, to: 40.0f, fadeTo: 0.8f));
-        root.animator.Add(Slide(CloseClip, from: 40.0f, to: -400.0f, fadeTo: 0.0f));
+        root.animator.Add(Slide(OpenClip, from: 440.0f, to: 0.0f, fadeTo: 0.8f));
+        root.animator.Add(Slide(CloseClip, from: 0.0f, to: 440.0f, fadeTo: 0.0f));
 
         return root;
     }
@@ -230,20 +245,29 @@ public class QuickMenu : UIGroup
     {
         AnimationClip clip = new() { name = name, duration = Duration };
 
-        clip.tracks.Add(Track("List/position.X", from, to));
-        clip.tracks.Add(Track("List/position.Y", -200.0f, -200.0f));
+        clip.tracks.Add(Track("Side/List/position.X", from, to));
+        clip.tracks.Add(Track("Side/List/position.Y", -200.0f, -200.0f));
         clip.tracks.Add(Track("Dim/color.Alpha", 0.8f - fadeTo, fadeTo));
-        clip.tracks.Add(Track("List/tint.Alpha", 0, 1));
+        clip.tracks.Add(Track("Side/List/tint.Alpha", 0, 1));
 
         return clip;
     }
 
     private const float Duration = 0.1f;
 
-    private const float ListWidth = 437;
-    private const float ListGap = 20;
-    private const float DrumsLanesLeft = 296;
-    private const float DescriptionWidth = 280;
+    //how far the list reaches either side of its origin: the up and down arrows, and the value arrow
+    private const float ListReachLeft = -26;
+    private const float ListReachRight = 446;
+
+    //room for the value arrow's pulse, which grows past the arrow
+    private const float EdgeMargin = 12;
+
+    //how far the up and down arrows may cover the previewed lanes
+    private const float ArrowOverlap = 12;
+
+    private const float MinListScale = 0.5f;
+
+    private const float DescriptionLeft = 20;
 
     private static AnimationTrack Track(string path, float from, float to)
     {

@@ -798,4 +798,14 @@ internal class CConstants
 	public const float SCROLLSPEED_MIN = 0.5f;
 	public const float SCROLLSPEED_MAX = 1000.0f;
 	public const float SCROLLSPEED_STEP = 0.1f;
+
+	//percent
+	public const int PLAYFIELDSIZE_MIN = 50;
+	public const int PLAYFIELDSIZE_MAX = 200;
+
+	public const int PLAYFIELDX_MIN = -500;
+	public const int PLAYFIELDX_MAX = 500;
+
+	public const int PLAYFIELDY_MIN = -200;
+	public const int PLAYFIELDY_MAX = 200;
 }

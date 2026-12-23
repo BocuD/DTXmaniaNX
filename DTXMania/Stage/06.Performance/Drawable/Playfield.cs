@@ -63,6 +63,35 @@ public abstract class Playfield : UIGroup
         base.Draw(parentMatrix);
     }
 
+    //size scales around the bottom middle of the lanes. parentAnchor marks the same point in the parent,
+    //eg: position.X 870 still moves Guitar2 870 to the right
+    protected void AnchorAtBottom(float lanesCentreX)
+    {
+        pivot = new Vector2(lanesCentreX / size.X, 1f);
+        parentAnchor = pivot;
+    }
+
+    //the player's size and offset settings, from the drums, guitar or bass slot
+    //x: where the playfield sits with no offset, eg: 870 for the second guitar player
+    internal void BindPlacement(float x)
+    {
+        string slot = Player switch
+        {
+            EPlayer.Drums => "Drums",
+            EPlayer.Guitar1 => "Guitar",
+            _ => "Bass"
+        };
+
+        bindings.Add(new UIBinding("scale.X", $"Config.PlayfieldScale.{slot}"));
+        bindings.Add(new UIBinding("scale.Y", $"Config.PlayfieldScale.{slot}"));
+        bindings.Add(new UIBinding("position.X", $"Config.PlayfieldOffsetX.{slot}") { condition = BindingCondition.Scale, offset = x });
+        bindings.Add(new UIBinding("position.Y", $"Config.PlayfieldOffsetY.{slot}"));
+    }
+
+    //where the outer lines of the lanes land in the parent, after the size and offset settings
+    internal float LanesLeftInParent => Vector3.Transform(new Vector3(layout.SpanLeft, 0, 0), localTransformMatrix).X;
+    internal float LanesRightInParent => Vector3.Transform(new Vector3(layout.SpanRight, 0, 0), localTransformMatrix).X;
+
     internal void Preview() => stats.previewing = true;
 
     internal void SetParts(CActPerfCommonScore? playerScore, CActPerfCommonCombo? playerCombo,

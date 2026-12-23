@@ -194,17 +194,18 @@ internal abstract class CStagePerfCommonScreen : CStage
         info.bindings.Add(new UIBinding("isVisible", "Game.Playing.Guitar2") { invert = true });
 
         UIGroup players = Group(PlayersGroup, 3);
-        ShownWhenPlaying(players.AddChild(new DrumsPlayfield()), EPlayer.Drums);
-        ShownWhenPlaying(players.AddChild(new GuitarPlayfield(EPlayer.Guitar1)), EPlayer.Guitar1);
-        ShownWhenPlaying(players.AddChild(new GuitarPlayfield(EPlayer.Guitar2)), EPlayer.Guitar2).position.X = 870;
+        AddPlayfield(players, new DrumsPlayfield(), EPlayer.Drums, 0);
+        AddPlayfield(players, new GuitarPlayfield(EPlayer.Guitar1), EPlayer.Guitar1, 0);
+        AddPlayfield(players, new GuitarPlayfield(EPlayer.Guitar2), EPlayer.Guitar2, 870);
 
         StageFailedCover failed = overlays.AddChild(new StageFailedCover());
         failed.renderOrder = 1000;
 
-        static Playfield ShownWhenPlaying(Playfield playfield, EPlayer player)
+        static void AddPlayfield(UIGroup players, Playfield playfield, EPlayer player, float x)
         {
+            players.AddChild(playfield);
             playfield.bindings.Add(new UIBinding("isVisible", $"Game.Playing.{player}"));
-            return playfield;
+            playfield.BindPlacement(x);
         }
 
         static UIImage LinkedVideo(UIGroup parent, string name, float x, float y, Vector2? box = null)

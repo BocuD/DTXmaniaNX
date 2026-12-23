@@ -12,11 +12,13 @@ internal sealed class DrumsOptionsPage : InstrumentOptionsPage
     private readonly DrumsPadGroupConfigPage padGroups;
     private readonly DrumsHitSoundConfigPage hitSounds;
     private readonly DrumsVelocityConfigPage velocity;
+    private readonly PlayfieldConfigPage playfield;
 
     public DrumsOptionsPage(ConfigList list) : base(list, EPlayer.Drums)
     {
         lanes = new DrumsLaneConfigPage(list);
         display = new DrumsDisplayConfigPage(list);
+        playfield = new PlayfieldConfigPage(list, EPlayer.Drums);
         padGroups = new DrumsPadGroupConfigPage(list);
         hitSounds = new DrumsHitSoundConfigPage(list);
         velocity = new DrumsVelocityConfigPage(list);
@@ -80,6 +82,9 @@ internal sealed class DrumsOptionsPage : InstrumentOptionsPage
         items.Add(FolderItem("Display Options",
             "画面に表示する項目を設定します。",
             "Open the display sub menu.", display));
+        items.Add(FolderItem("Playfield",
+            "演奏画面の大きさと位置を設定します。",
+            "Open the playfield size and position sub menu.", playfield));
         items.Add(FolderItem("Pad Grouping",
             "パッドの打ち分けを設定します。",
             "Open the pad grouping sub menu.", padGroups));

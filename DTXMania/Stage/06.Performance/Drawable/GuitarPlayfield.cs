@@ -16,6 +16,9 @@ public class GuitarPlayfield : Playfield
 
     private const string ComponentName = "GuitarPlayfield";
 
+    private const float LanesLeft = 88;
+    private const float LanesWidth = 195;
+
     [Themable] public EPlayer player;
 
     public GuitarPlayfield() : this(EPlayer.Guitar1)
@@ -26,6 +29,7 @@ public class GuitarPlayfield : Playfield
     {
         this.player = player;
         name = player.ToString();
+        AnchorAtBottom(LanesLeft + LanesWidth / 2f);
         MakeComponent(ComponentName, BuildDefault);
     }
 
@@ -188,8 +192,8 @@ public class GuitarPlayfield : Playfield
     {
         LaneGroup laneGroup = new()
         {
-            position = new Vector3(88, 0, 0),
-            size = new Vector2(195, 720),
+            position = new Vector3(LanesLeft, 0, 0),
+            size = new Vector2(LanesWidth, 720),
             renderOrder = CStagePerfCommonScreen.LaneArtLayer,
             lineOverlap = 0,
             lanes =

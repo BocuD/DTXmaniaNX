@@ -177,6 +177,25 @@ internal partial class CConfigIni
 	public int[] nNameColor;
 	public STDGBVALUE<int> n表示可能な最小コンボ数;
 	public STDGBVALUE<float> fScrollSpeed;
+	public STDGBVALUE<int> nPlayfieldSize;
+	[DataField("PlayfieldOffsetX")] public STDGBVALUE<int> nPlayfieldX;
+	public STDGBVALUE<int> nPlayfieldY;
+
+	//for a binding on scale, eg: a size of 150 reads as 1.5
+	[DataField("PlayfieldScale")] public STDGBVALUE<float> fPlayfieldScale => new()
+	{
+		Drums = nPlayfieldSize.Drums / 100f,
+		Guitar = nPlayfieldSize.Guitar / 100f,
+		Bass = nPlayfieldSize.Bass / 100f
+	};
+
+	//for a binding on position.Y, where up is negative, eg: a PlayfieldY of 100 reads as -100
+	[DataField("PlayfieldOffsetY")] public STDGBVALUE<int> nPlayfieldOffsetY => new()
+	{
+		Drums = -nPlayfieldY.Drums,
+		Guitar = -nPlayfieldY.Guitar,
+		Bass = -nPlayfieldY.Bass
+	};
 	public string strDTXManiaのバージョン;
 	public string strSongDataSearchPath;
 
@@ -702,6 +721,9 @@ internal partial class CConfigIni
 		bLeft = new STDGBVALUE<bool>();
 		JudgementStringPosition = new STDGBVALUE<EType>();
 		fScrollSpeed = new STDGBVALUE<float>();
+		nPlayfieldSize = new STDGBVALUE<int>();
+		nPlayfieldX = new STDGBVALUE<int>();
+		nPlayfieldY = new STDGBVALUE<int>();
 		nInputAdjustTimeMs = new STDGBVALUE<int>();	// #23580 2011.1.3 yyagi
 		nCommonBGMAdjustMs = 0; // #36372 2016.06.19 kairera0467
 		nJudgeLinePosOffset = new STDGBVALUE<int>(); // #31602 2013.6.23 yyagi
@@ -716,6 +738,9 @@ internal partial class CConfigIni
 			bLeft[ i ] = false;
 			JudgementStringPosition[ i ] = EType.A;
 			fScrollSpeed[ i ] = 1.0f;
+			nPlayfieldSize[ i ] = 100;
+			nPlayfieldX[ i ] = 0;
+			nPlayfieldY[ i ] = 0;
 			nInputAdjustTimeMs[ i ] = 0;
 			nJudgeLinePosOffset[i] = 0;
 		}

@@ -15,18 +15,24 @@ public class DrumsPlayfield : Playfield
 
     private const string ComponentName = "DrumsPlayfield";
 
+    //the default 10 lanes run from 296 to 853
+    private const float LanesCentreX = 574.5f;
+    private const float LanesWidth = 557;
+
     private LaneGroup lanes = null!;
     private DrumPads pads = null!;
     private CActPerfDrumsLaneFlushD laneFlush = null!;
 
     private DrumsChipRenderer? drumChips;
     private IPerfFire? fire;
+    private LegacyDrawable? progressBarPart;
     private bool setUp;
 
     public DrumsPlayfield() : base(EPlayer.Drums)
     {
         name = "Drums";
         part = EInstrumentPart.DRUMS;
+        AnchorAtBottom(LanesCentreX);
         MakeComponent(ComponentName, BuildDefault);
     }
 
@@ -84,7 +90,7 @@ public class DrumsPlayfield : Playfield
         AddLegacyPart("LaneFlush", CStagePerfCommonScreen.LegacyLanesLayer, probeLanes, origin => laneFlush.Draw(origin));
         if (!previewing)
         {
-            AddLegacyPart("ProgressBar", CStagePerfCommonScreen.LegacyLanesLayer, probeLanes, origin => progressBar.Draw(origin, part, part));
+            progressBarPart = AddLegacyPart("ProgressBar", CStagePerfCommonScreen.LegacyLanesLayer, probeLanes, origin => progressBar.Draw(origin, part, part));
         }
 
         AddLegacyPart("JudgementStrings", CStagePerfCommonScreen.LegacyOverlayLayer, probeJudgement, origin => judgements.DrawAll(origin));
@@ -135,7 +141,13 @@ public class DrumsPlayfield : Playfield
         lanes.Arrange();
 
         bool reverse = CDTXMania.ConfigIni.bReverse.Drums;
-        PlaceLoopMarkers(830, JudgeLineY, !reverse);
+        PlaceLoopMarkers((int)layout.SpanRight - 23, JudgeLineY, !reverse);
+
+        //the bar draws at a fixed x beside the default lanes, so it moves as far as the lanes did
+        if (progressBarPart != null)
+        {
+            progressBarPart.position.X = layout.SpanRight - (LanesCentreX + LanesWidth / 2f);
+        }
 
         if (drumChips != null)
         {
@@ -186,7 +198,8 @@ public class DrumsPlayfield : Playfield
         root.AddChild(DefaultLanes());
         root.AddChild(DefaultPads());
         root.AddChild(DefaultScore(DefaultBonus()));
-        Add(root, new PerformanceShutters(EPlayer.Drums), "Shutters", 295, 0, CStagePerfCommonScreen.LaneOverlayLayer, "Stats.HasLane");
+        PerformanceElement shutters = Add(root, new PerformanceShutters(EPlayer.Drums), "Shutters", 0, 0, CStagePerfCommonScreen.LaneOverlayLayer, "Stats.HasLane");
+        shutters.bindings.Add(new UIBinding("position.X", "Stats.LanesLeft") { condition = BindingCondition.Scale, offset = -1 });
         Add(root, new PerformanceJudgeLine(EPlayer.Drums), "JudgeLine", 0, 0, CStagePerfCommonScreen.LaneOverlayLayer, "Stats.HasLane");
 
         UIGroup perspective = root.AddChild(new UIGroup("Perspective"));
@@ -208,7 +221,8 @@ public class DrumsPlayfield : Playfield
         //2d version
         status.position = new Vector3(14, 237, 0);
 
-        PerformanceElement gauge = Add(root, new PerformanceGauge(EPlayer.Drums), "Gauge", 296, 626, CStagePerfCommonScreen.PanelLayer, "Stats.ShowsGauge");
+        PerformanceElement gauge = Add(root, new PerformanceGauge(EPlayer.Drums), "Gauge", 0, 626, CStagePerfCommonScreen.PanelLayer, "Stats.ShowsGauge");
+        gauge.bindings.Add(new UIBinding("position.X", "Stats.LanesLeft"));
         gauge.bindings.Add(new UIBinding("position.Y", "Config.Reverse.Drums")
         {
             condition = BindingCondition.IsTrue, whenTrue = 28, whenFalse = 626
@@ -221,8 +235,9 @@ public class DrumsPlayfield : Playfield
     {
         LaneGroup laneGroup = new()
         {
-            position = new Vector3(296, 0, 0),
-            size = new Vector2(557, 720),
+            position = new Vector3(LanesCentreX, 0, 0),
+            pivot = new Vector2(0.5f, 0),
+            size = new Vector2(LanesWidth, 720),
             renderOrder = CStagePerfCommonScreen.LaneArtLayer,
             bindings = { new UIBinding("isVisible", "Stats.HasLane") },
             lanes =

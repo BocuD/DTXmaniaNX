@@ -8,7 +8,6 @@ namespace DTXMania;
 
 internal sealed class ConfigPlayfieldPreview : UIGroup
 {
-    public float drumsX;
     public float? guitarX;
 
     private const int PassMs = 30000;
@@ -47,6 +46,14 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         isVisible = false;
     }
 
+    public bool ShowsPlayfield => playfield != null;
+
+    //the shown lanes' outer lines in this preview's parent
+    public float LanesLeft => playfield != null ? InParent(playfield.LanesLeftInParent) : 0;
+    public float LanesRight => playfield != null ? InParent(playfield.LanesRightInParent) : 0;
+
+    private float InParent(float x) => Vector3.Transform(new Vector3(x, 0, 0), LocalTransformMatrix).X;
+
     public void Show(EPlayer? player)
     {
         if (player == shown)
@@ -83,9 +90,18 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
             return;
         }
 
-        playfield.position.X = drums != null ? drumsX : guitarX ?? guitar!.SlotX;
-
         EPlayer player = shown.Value;
+
+        //eg: guitar and bass swapped, or another difficulty picked, while the menu is open
+        if (chartPath != readPath || part != CStagePerfCommonScreen.PartOf(player))
+        {
+            Tear();
+            Read();
+            Build(player);
+            Restart();
+            return;
+        }
+
         if (LayoutChanged(player))
         {
             Rebuild(player);
@@ -104,6 +120,7 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         scrollSpeed.OnUpdateAndDraw();
         STDGBVALUE<double> scroll = scrollSpeed.db現在の譜面スクロール速度;
 
+        //by the player's slot, like the chip renderer reads them
         int slot = (int)player;
 
         if (guitar != null && guitarPerformance != null)
@@ -278,6 +295,14 @@ internal sealed class ConfigPlayfieldPreview : UIGroup
         }
 
         playfield.dontSerialize = true;
+
+        float x = 0;
+        if (guitar != null)
+        {
+            x = guitarX ?? guitar.SlotX;
+        }
+
+        playfield.BindPlacement(x);
         playfield.SetChart(timeline);
 
         RememberLayout(player);

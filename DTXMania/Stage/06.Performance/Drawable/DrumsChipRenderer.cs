@@ -42,7 +42,7 @@ public class DrumsChipRenderer : ChipRenderer
                     if (config.bShowPerformanceInformation && showsLines)
                     {
                         int bar = chip.nPlaybackPosition / 384 - 1;
-                        int textX = config.bGraph有効.Drums && config.bSmallGraph ? 828 : 858;
+                        int textX = (int)lanes.SpanRight + (config.bGraph有効.Drums && config.bSmallGraph ? -25 : 5);
                         CDTXMania.actDisplayString.tPrint(origin, textX, (int)(y - 17), CCharacterConsole.EFontType.White, bar.ToString());
                     }
 

@@ -57,6 +57,9 @@ public class LaneGroup : UIDrawable
     private BaseTexture?[] art = [];
     private ELane[] listOrder = [];
 
+    //by index in lanes, counted from the first column
+    private float[] laneX = [];
+
     public LaneGroup()
     {
         name = "Lanes";
@@ -74,6 +77,11 @@ public class LaneGroup : UIDrawable
     public void Arrange()
     {
         layout.Clear();
+
+        if (laneX.Length != lanes.Count)
+        {
+            laneX = new float[lanes.Count];
+        }
 
         float x = 0;
         float spanLeft = float.MaxValue;
@@ -96,6 +104,7 @@ public class LaneGroup : UIDrawable
             }
 
             previous = lane;
+            laneX[index] = x;
 
             //the gap moves the lanes after it along, but is no part of the playfield
             if (!lane.enabled)
@@ -103,24 +112,44 @@ public class LaneGroup : UIDrawable
                 continue;
             }
 
-            layout.Set(lane.lane, position.X + x, lane.width);
-            
+            spanLeft = Math.Min(spanLeft, x);
+            spanRight = Math.Max(spanRight, x + lane.width);
+        }
+
+        if (spanRight <= spanLeft)
+        {
+            return;
+        }
+
+        //the pivot places the lanes in use, eg: 0.5 keeps 9 or 6 lanes centred where 10 were
+        size.X = spanRight - spanLeft;
+
+        //whole pixels, so the art stays sharp
+        float left = MathF.Round(Origin) - spanLeft;
+
+        foreach (ELane column in Columns())
+        {
+            int index = IndexOf(column);
+            if (index < 0 || !lanes[index].enabled)
+            {
+                continue;
+            }
+
+            Lane lane = lanes[index];
+            layout.Set(lane.lane, left + laneX[index], lane.width);
+
             //LBD chips are played in the LP lane
             if (lane.lane == ELane.LP)
             {
-                layout.Set(ELane.LBD, position.X + x, lane.width);
+                layout.Set(ELane.LBD, left + laneX[index], lane.width);
             }
-
-            spanLeft = Math.Min(spanLeft, position.X + x);
-            spanRight = Math.Max(spanRight, position.X + x + lane.width);
         }
 
-        if (spanRight > spanLeft)
-        {
-            layout.SetSpan(spanLeft, spanRight);
-            size.X = spanRight - position.X;
-        }
+        layout.SetSpan(left + spanLeft, left + spanRight);
     }
+
+    //where the transform puts local 0, the left of the lanes in use
+    private float Origin => position.X - pivot.X * size.X;
 
     public override void Draw(Matrix4x4 parentMatrix)
     {
@@ -135,7 +164,7 @@ public class LaneGroup : UIDrawable
         //one panel over the lanes, inside their outer lines
         if (!showsArt)
         {
-            BaseTexture.White.tDraw2DMatrix(Matrix4x4.CreateTranslation(layout.SpanLeft + 1 - position.X, 0, 0) * origin,
+            BaseTexture.White.tDraw2DMatrix(Matrix4x4.CreateTranslation(layout.SpanLeft + 1 - Origin, 0, 0) * origin,
                 new Vector2(layout.SpanWidth - 2, size.Y), new RectangleF(0, 0, 1, 1), space);
             return;
         }
@@ -151,7 +180,7 @@ public class LaneGroup : UIDrawable
             }
 
             Lane lane = lanes[index];
-            float left = layout.Left(column) - position.X;
+            float left = layout.Left(column) - Origin;
             if (left > previousRight)
             {
                 BaseTexture.White.tDraw2DMatrix(Matrix4x4.CreateTranslation(previousRight, 0, 0) * origin,
@@ -242,7 +271,7 @@ public class LaneGroup : UIDrawable
                 continue;
             }
 
-            float left = layout.Left(column) - position.X;
+            float left = layout.Left(column) - Origin;
             float right = left + lanes[index].width;
             Vector3 topLeft = Vector3.Transform(new Vector3(left, 0, 0), transform);
             Vector3 topRight = Vector3.Transform(new Vector3(right, 0, 0), transform);

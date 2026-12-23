@@ -111,6 +111,8 @@ public sealed class PerformanceStats
 
     public LaneLayout? lanes;
 
+    [DataField] public float LanesLeft => lanes != null ? lanes.SpanLeft : 0;
+
     //playfield positions, inside the outer lines of the lanes. Without lanes, eg: guitar, the fixed guitar line
     [DataField] public float JudgeLineX => lanes != null ? lanes.SpanLeft + 1 : 80;
     [DataField] public float JudgeLineWidth => lanes != null ? lanes.SpanWidth - 2 : 252;

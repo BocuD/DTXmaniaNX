@@ -13,11 +13,13 @@ internal sealed class GuitarOptionsPage : InstrumentOptionsPage
 
     private readonly GuitarLaneConfigPage lanes;
     private readonly GuitarDisplayConfigPage display;
+    private readonly PlayfieldConfigPage playfield;
 
     public GuitarOptionsPage(ConfigList list, EPlayer player) : base(list, player)
     {
         lanes = new GuitarLaneConfigPage(list, player);
         display = new GuitarDisplayConfigPage(list, player);
+        playfield = new PlayfieldConfigPage(list, player);
     }
 
     private bool IsGuitar => player == EPlayer.Guitar1;
@@ -50,6 +52,9 @@ internal sealed class GuitarOptionsPage : InstrumentOptionsPage
         items.Add(FolderItem("Display Options",
             "画面に表示する項目を設定します。",
             "Open the display sub menu.", display));
+        items.Add(FolderItem("Playfield",
+            "演奏画面の大きさと位置を設定します。",
+            "Open the playfield size and position sub menu.", playfield));
 
         return items;
     }
