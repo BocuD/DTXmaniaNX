@@ -1,4 +1,4 @@
-﻿ng System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DTXMania.Core;
 using DTXMania.UI.DynamicElements;
@@ -395,14 +395,10 @@ public class CChartData
     {
         FileInfo info = new(FileInformation.AbsoluteFilePath + ".score.ini");
 
-        if (info.Exists)
-        {
-            ScoreIniInformation = new STScoreIniInformation(info.LastWriteTime, info.Length);
-        }
-        else if (ScoreIniInformation.FileSize == 0 && !CDTXMania.ConfigIni.bScoreIniを出力する)
-        {
-            ScoreIniInformation = new STScoreIniInformation(DateTime.Now, 1L);
-        }
+        //without score saving there is no file, but it was still played just now
+        ScoreIniInformation = info.Exists
+            ? new STScoreIniInformation(info.LastWriteTime, info.Length)
+            : new STScoreIniInformation(DateTime.Now, 1L);
     }
 
     //update merged guitar/bass proxy from the chart that was played

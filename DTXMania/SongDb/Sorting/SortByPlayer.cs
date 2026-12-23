@@ -119,14 +119,13 @@ public class SortByPlayer : SongDbSort
             {
                 CChartData? chart = songNode.charts[chartIndex];
                 if (chart == null || !chart.HasChartForCurrentMode()) continue;
-                CChartData resolvedChart = chart.ForCurrentInstrument();
 
                 for (int instrument = 0; instrument < 3; instrument++)
                 {
                     if (CDTXMania.ConfigIni.bDrumsEnabled && instrument != 0) continue;
                     if (!CDTXMania.ConfigIni.bDrumsEnabled && instrument == 0) continue;
 
-                    int rank = resolvedChart.SongInformation.BestRank[instrument];
+                    int rank = chart.SongInformation.BestRank[instrument];
                     if (clearRankNodes.TryGetValue((CScoreIni.ERANK)rank, out SongNode? rankNode))
                     {
                         var newNode = SongNode.Clone(songNode, rankNode, false);
