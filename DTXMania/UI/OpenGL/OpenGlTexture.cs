@@ -161,6 +161,14 @@ internal sealed class OpenGlTexture : BaseTexture
         _renderer.UpdateTextureStreaming(_textureId, rgbaPixels, width, height);
     }
 
+    public override void GenerateMipmaps()
+    {
+        if (_textureId != 0)
+        {
+            _renderer.GenerateMipmaps(_textureId);
+        }
+    }
+
     public override bool IsValid()
     {
         return _textureId != 0;

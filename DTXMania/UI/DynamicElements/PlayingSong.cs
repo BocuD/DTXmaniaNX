@@ -72,6 +72,7 @@ public sealed class PlayingSong
             {
                 albumArtPath = path;
                 albumArt = BaseTexture.LoadFromPath(path);
+                albumArt.GenerateMipmaps();
             }
 
             return albumArt ?? BaseTexture.None;

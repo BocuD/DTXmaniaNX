@@ -462,6 +462,24 @@ public sealed unsafe class OpenGlRenderer : IRenderer, IDisposable
         return textureId;
     }
 
+    internal void GenerateMipmaps(uint textureId)
+    {
+        if (_gl == null)
+        {
+            throw new InvalidOperationException("OpenGL UI renderer has no active GL context.");
+        }
+
+        //atlas pages have no mipmaps, so this one has to be drawn from its own texture
+        DropAtlasCopy(textureId);
+        _atlasCopies[textureId] = null;
+
+        _gl.BindTexture(TextureTarget.Texture2D, textureId);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)GLEnum.LinearMipmapLinear);
+        _gl.GenerateMipmap(TextureTarget.Texture2D);
+        _gl.BindTexture(TextureTarget.Texture2D, 0);
+        _boundTexture = 0;
+    }
+
     // Returns a snapshot of currently tracked textures. Safe to call from any thread; returns a copy.
     internal IReadOnlyCollection<TextureInfo> GetTrackedTextures()
     {

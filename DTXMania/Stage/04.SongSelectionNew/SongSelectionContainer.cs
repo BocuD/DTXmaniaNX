@@ -667,6 +667,8 @@ public class SongSelectionContainer : UIScrollItemsGroup, IUIItemSource
             return;
         }
 
+        tex.GenerateMipmaps();
+
         //always cache (even if no row currently shows it) so background prewarming works
         preImageCache[path] = tex;
         Touch(path);
@@ -695,6 +697,7 @@ public class SongSelectionContainer : UIScrollItemsGroup, IUIItemSource
         if (!pixels.IsValid) return;
 
         BaseTexture tex = BaseTexture.LoadFromMemory(pixels.Rgba, pixels.Width, pixels.Height, pixels.Name);
+        tex.GenerateMipmaps();
         preImageCache[path] = tex;
         Touch(path);
         EvictIfNeeded();

@@ -26,6 +26,7 @@ public sealed class SongSelectionAssets : IDisposable
     public SongSelectionAssets()
     {
         FallbackPreImage = BaseTexture.LoadFromPath(CSkin.Path(@"Graphics\5_preimage default.png"));
+        FallbackPreImage.GenerateMipmaps();
     }
 
     public void Dispose()
