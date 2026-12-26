@@ -275,6 +275,7 @@ internal abstract class CStagePerfCommonScreen : CStage
 
     // Remembers the GC latency mode in effect before the song started so it can be restored.
     private System.Runtime.GCLatencyMode _previousGcLatencyMode;
+    private MidiPlaybackRecorder? midiRecorder;
 
     public override void OnActivate()
     {
@@ -311,7 +312,6 @@ internal abstract class CStagePerfCommonScreen : CStage
         drums = IsPlayed(EPlayer.Drums) ? new DrumsPerformance(DrumsData, timeline, bIsAutoPlay) : null;
         guitars[0] = MakeGuitar(EPlayer.Guitar1);
         guitars[1] = MakeGuitar(EPlayer.Guitar2);
-
 
         //let the loading sound gracefully fade out
         CDTXMania.Skin.tRemoveMixerAll(CDTXMania.Skin.soundNowLoading);
@@ -353,6 +353,7 @@ internal abstract class CStagePerfCommonScreen : CStage
     }
     public override void OnDeactivate()
     {
+        midiRecorder = null;
         // Restore the previous GC latency mode so menus and results can reclaim
         // memory freely again.
         System.Runtime.GCSettings.LatencyMode = _previousGcLatencyMode;
@@ -502,6 +503,7 @@ internal abstract class CStagePerfCommonScreen : CStage
         set
         {
             _bIsTrainingMode = value;
+            if (value) midiRecorder = null;
             if (actGraph != null)
             {
                 actGraph.bIsTrainingMode = value;
@@ -1294,6 +1296,11 @@ internal abstract class CStagePerfCommonScreen : CStage
         AudioMixer.Timer.tReset();
         CDTXMania.Timer.tReset();
 
+        if (CDTXMania.ConfigIni.SaveMidiPlayback && !bIsTrainingMode && !StageManager.dropStageChanges)
+        {
+            midiRecorder = new MidiPlaybackRecorder(CDTXMania.ConfigIni);
+        }
+
         ctComboTimer = NewComboTimer();
         ctWailingChipPatternAnimation = new CCounter(0, 4, 50, CDTXMania.Timer);
 
@@ -1309,10 +1316,17 @@ internal abstract class CStagePerfCommonScreen : CStage
             return 0;
         }
 
+        // The poll covers the interval before this update can pause, finish or fail the song.
+        if (!bPAUSE && ePhaseID == EPhase.Common_DefaultState)
+        {
+            midiRecorder?.Record(CDTXMania.InputManager.MidiMessages, AudioMixer.Timer.nResetAtMs);
+        }
         base.OnUpdateAndDraw();
 
         if (CanLeave && !CDTXMania.Skin.soundStageClear.bIsPlaying && !CDTXMania.Skin.soundSTAGEFAILED音.bIsPlaying)
         {
+            midiRecorder?.Save(CDTXMania.DTX.strFileNameFullPath);
+            midiRecorder = null;
             AwardClearBonus();
             return (int)eReturnValue;
         }
@@ -1712,6 +1726,7 @@ internal abstract class CStagePerfCommonScreen : CStage
 
     public void tJumpInSong(long newPosition)
     {
+        midiRecorder = null;
         long nNewPosition = Math.Max(0, newPosition);
         Trace.TraceInformation("JUMP IN SONG currentPosition={0}, newPosition={1}", AudioMixer.Timer.nCurrentTime, nNewPosition);
 
