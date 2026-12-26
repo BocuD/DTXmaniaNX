@@ -5,6 +5,8 @@ using SharpDX.DirectInput;
 
 namespace FDK;
 
+public readonly record struct MidiMessage(int DeviceId, long TimeMs, int Data);
+
 public class CInputManager : IDisposable // CInput管理
 { 
 	//input velocity used by non analog devices
@@ -279,10 +281,17 @@ public class CInputManager : IDisposable // CInput管理
 		return null;
 	}
 
+	// Keep channel messages in arrival order, separate from the note presses used for gameplay.
+	private List<MidiMessage> pendingMidi = [];
+	private List<MidiMessage> polledMidi = [];
+	public ReadOnlySpan<MidiMessage> MidiMessages => CollectionsMarshal.AsSpan(polledMidi);
+
 	public void tPolling(bool isWindowActive, bool useBufferedInput) // tポーリング
 	{
 		lock (objMidiInMutex)
 		{
+			polledMidi.Clear();
+			(polledMidi, pendingMidi) = (pendingMidi, polledMidi);
 			//				foreach( IInputDevice device in this.list入力デバイス )
 			for (int i = listInputDevices.Count - 1;
 			     i >= 0;
@@ -382,7 +391,7 @@ public class CInputManager : IDisposable // CInput管理
 	private void MidiInCallback(IntPtr hMidiIn, uint wMsg, int dwInstance, int dwParam1, int dwParam2)
 	{
 		int p = dwParam1 & 0xF0;
-		if (wMsg != CWin32.MIM_DATA || (p != 0x80 && p != 0x90 && p != 0xB0))
+		if (wMsg != CWin32.MIM_DATA || p is < 0x80 or > 0xE0)
 			return;
 
 		//read before the lock, so the event is stamped when it arrived rather than when it got in
@@ -396,6 +405,7 @@ public class CInputManager : IDisposable // CInput管理
 				{
 					if ((device is CInputMIDI tmidi) && (tmidi.hMidiIn == hMidiIn))
 					{
+						pendingMidi.Add(new MidiMessage(tmidi.ID, time, dwParam1));
 						tmidi.tメッセージからMIDI信号のみ受信(wMsg, dwInstance, dwParam1, dwParam2, time);
 						break;
 					}

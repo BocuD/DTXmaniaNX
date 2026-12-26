@@ -142,6 +142,11 @@ internal sealed class GameplayConfigPage : ConfigPage
             () => CDTXMania.ConfigIni.bScoreIniを出力する = saveScore.bON);
         items.Add(saveScore);
 
+        items.Add(Toggle("SaveMidiPlayback",
+            "演奏中のMIDI入力を譜面と同じフォルダに.mid形式で保存します。\n練習・リスタート時は保存しません。",
+            "Save MIDI input to a .mid file beside the chart, even on failure or exit.\nTraining and restarted takes are not saved.",
+            () => CDTXMania.ConfigIni.SaveMidiPlayback, value => CDTXMania.ConfigIni.SaveMidiPlayback = value));
+
         CItemToggle autoResultCapture = new("AutoSaveResult", CDTXMania.ConfigIni.bIsAutoResultCapture,
             "ONにすると、NewRecord時に\n自動でリザルト画像を\n曲データと同じフォルダに\n保存します。",
             "AutoSaveResult:\nTurn ON to save your result screen image automatically when you get a hiscore/hiskill.");

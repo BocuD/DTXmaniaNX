@@ -42,6 +42,7 @@ internal partial class CConfigIni
 	public bool bLog作成解放ログ出力;
 	[DataField("Reverse")] public STDGBVALUE<bool> bReverse;
 	public bool bScoreIniを出力する;
+	public bool SaveMidiPlayback;
 	public bool bSTAGEFAILEDEnabled;
 	public STDGBVALUE<bool> bSudden;
 	public bool bTight;
